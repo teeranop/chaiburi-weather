@@ -39,7 +39,9 @@ import json
 import math
 import os
 import re
+import ssl
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -161,8 +163,37 @@ def mask(url: str) -> str:
     return re.sub(r"(api_key|ukey|uid|token)=[^&]+", r"\1=***", url, flags=re.I)
 
 
+def tls_context_with_aia(host: str) -> ssl.SSLContext:
+    """เซิร์ฟเวอร์บางแห่ง (เช่น Air4Thai) ส่ง intermediate certificate มาไม่ครบ — Windows/เบราว์เซอร์ดึงเองได้
+    แต่ Python บน Linux (GitHub Actions) ไม่ได้ → ดาวน์โหลด intermediate จาก URL "CA Issuers" (AIA) ในใบรับรอง
+    แล้วเพิ่มเข้า context ยังตรวจสอบใบรับรองครบตามปกติ (intermediate ต้องเซ็นโดย root ในเครื่องอยู่ดี)"""
+    def ca_issuers(pem: str) -> tuple:
+        fd, tmp = tempfile.mkstemp(suffix=".pem")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(pem)
+            return ssl._ssl._test_decode_cert(tmp).get("caIssuers") or ()   # noqa: SLF001
+        finally:
+            os.remove(tmp)
+
+    ctx = ssl.create_default_context()
+    pem = ssl.get_server_certificate((host, 443), timeout=30)
+    seen = set()
+    for _ in range(3):                                   # ไล่ขึ้นไปตาม chain (intermediate → cross-signed root)
+        urls = [u for u in ca_issuers(pem) if u not in seen]
+        if not urls:
+            break
+        seen.add(urls[0])
+        with urllib.request.urlopen(urllib.request.Request(urls[0], headers={"User-Agent": UA}), timeout=30) as r:
+            der = r.read()
+        pem = der.decode() if der.startswith(b"-----") else ssl.DER_cert_to_PEM_cert(der)
+        ctx.load_verify_locations(cadata=pem)
+        log(f"เพิ่ม intermediate certificate ของ {host} จาก {urls[0]}")
+    return ctx
+
+
 def http_json(url: str, params: dict | None = None, headers: dict | None = None,
-              timeout: int = 60, retries: int = 2):
+              timeout: int = 60, retries: int = 2, context: ssl.SSLContext | None = None):
     if params:
         url = url + ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     h = {"User-Agent": UA, "Accept": "application/json"}
@@ -172,7 +203,7 @@ def http_json(url: str, params: dict | None = None, headers: dict | None = None,
     for attempt in range(retries + 1):
         try:
             req = urllib.request.Request(url, headers=h)
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout, context=context) as r:
                 raw = r.read()
             return json.loads(raw.decode("utf-8-sig"))
         except urllib.error.HTTPError as e:
@@ -181,6 +212,8 @@ def http_json(url: str, params: dict | None = None, headers: dict | None = None,
                 break                                   # ไม่ต้องลองซ้ำ
         except Exception as e:                          # noqa: BLE001
             last = f"{type(e).__name__}: {e}"
+            if "CERTIFICATE_VERIFY_FAILED" in last:
+                break                                   # ลองซ้ำก็ไม่ผ่าน
         if attempt < retries:
             time.sleep(3 * (attempt + 1))
     raise RuntimeError(f"{last} ({mask(url)})")
@@ -815,7 +848,14 @@ def pm25_level(v) -> dict | None:
 
 def fetch_air4thai() -> list:
     """สถานีตรวจวัดคุณภาพอากาศ คพ. (Air4Thai) ที่ใกล้ชัยบุรีที่สุด — ในอำเภอไม่มีสถานี"""
-    data = http_json(AIR4THAI_URL, timeout=60)
+    try:
+        data = http_json(AIR4THAI_URL, timeout=60)
+    except RuntimeError as e:
+        if "CERTIFICATE_VERIFY_FAILED" not in str(e):
+            raise
+        log("Air4Thai: ใบรับรองไม่ครบ chain — ลองใหม่โดยดึง intermediate certificate")
+        data = http_json(AIR4THAI_URL, timeout=60,
+                         context=tls_context_with_aia(urllib.parse.urlsplit(AIR4THAI_URL).hostname))
     out = []
     for s in data.get("stations") or []:
         lat, lon = num(s.get("lat")), num(s.get("long"))
