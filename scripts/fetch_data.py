@@ -7,6 +7,8 @@ fetch_data.py — รวบรวมข้อมูลน้ำท่วม/ฝ�
   - กรมอุตุนิยมวิทยา (TMD) : ผลตรวจราย 3 ชม., ฝน 24 ชม. (07:00),
                              พยากรณ์ NWP รายชั่วโมง 24 ชม. + รายวัน 7 วัน, สภาพอากาศปัจจุบัน (current)
   - ThaiWater (สสน.)       : ฝน 24 ชม. จากสถานีโทรมาตร (ใช้คำนวณระดับสถานการณ์)
+  - Air4Thai (คพ.)         : ฝุ่น PM2.5/PM10 จากสถานีตรวจวัดใกล้อำเภอ (แสดงผลอย่างเดียว ไม่ใช้คำนวณระดับน้ำท่วม)
+  - Open-Meteo (CAMS)      : PM2.5 รายชั่วโมงที่พิกัดอำเภอ ย้อนหลัง 24 ชม. + พยากรณ์ 3 วัน
 
 ผลลัพธ์ (โฟลเดอร์ --out, ค่าเริ่มต้น data/)
   summary.json     สรุประดับสถานการณ์ + เหตุผล
@@ -14,6 +16,7 @@ fetch_data.py — รวบรวมข้อมูลน้ำท่วม/ฝ�
   flood_map.json   GeoJSON พื้นที่น้ำท่วมสำหรับแผนที่ (ตัดทศนิยมพิกัดแล้ว)
   flood_freq.json  สรุปพื้นที่น้ำท่วมซ้ำซากตามจำนวนครั้ง (ดึงใหม่ทุก 7 วัน)
   tmd.json         ข้อมูลกรมอุตุฯ
+  air.json         คุณภาพอากาศ / ฝุ่น PM2.5
 
 ตัวแปรสภาพแวดล้อม (ไม่บังคับทุกตัว — ตัวไหนไม่มี ระบบจะข้ามแหล่งนั้น)
   GISTDA_API_KEY        API key จาก api-gateway.gistda.or.th
@@ -79,6 +82,24 @@ WL_AMPHOE = ("ชัยบุรี", "พระแสง", "เขาพนม"
 WL_MAX_AGE_H = 24                                    # ไม่ใช้ค่าระดับน้ำที่เก่ากว่านี้
 # อ.เขาพนม จ.กระบี่ ติดต่อกับชัยบุรี น้ำจากเขาพนมมีผลกับปริมาณน้ำของชัยบุรี
 KP_AMPHOE, KP_PROVINCE = "เขาพนม", "กระบี่"
+# คุณภาพอากาศ / ฝุ่น PM2.5
+AIR4THAI_URL = "https://air4thai.pcd.go.th/services/getNewAQI_JSON.php"   # สถานีตรวจวัด กรมควบคุมมลพิษ
+OPENMETEO_AQ = "https://air-quality-api.open-meteo.com/v1/air-quality"    # แบบจำลอง CAMS รายชั่วโมงที่พิกัดอำเภอ
+AIR_RADIUS_KM = 150
+AIR_STATION_LIMIT = 4
+# เกณฑ์ PM2.5 เฉลี่ย 24 ชม. (มคก./ลบ.ม.) ตามดัชนีคุณภาพอากาศของ คพ. (ปรับปรุง มิ.ย. 2566)
+PM25_LEVELS = [
+    (15.0, 1, "ดีมาก"), (25.0, 2, "ดี"), (37.5, 3, "ปานกลาง"),
+    (75.0, 4, "เริ่มมีผลกระทบต่อสุขภาพ"), (math.inf, 5, "มีผลกระทบต่อสุขภาพ"),
+]
+# แจ้งเตือนฝุ่น: ส่งเมื่อ PM2.5 เกิน PM25_ALERT (ระดับ 4 ขึ้นไป) และเมื่อขึ้นเป็นระดับ 5 (>75)
+# แจ้งว่าฝุ่นลดลงเมื่อต่ำกว่า PM25_CLEAR — เว้นช่วง 30–37.5 ไว้กันแจ้งซ้ำไปมาเมื่อค่าแกว่งรอบ 37.5
+PM25_ALERT = 37.5
+PM25_CLEAR = 30.0
+AIR_ADVICE = {
+    4: "ควรลดเวลาทำกิจกรรมกลางแจ้ง หรือใส่หน้ากาก N95 · เด็ก ผู้สูงอายุ หญิงตั้งครรภ์ ผู้มีโรคทางเดินหายใจ ควรหลีกเลี่ยงกิจกรรมกลางแจ้ง",
+    5: "ทุกคนควรหลีกเลี่ยงกิจกรรมกลางแจ้ง ใส่หน้ากาก N95 เมื่อต้องออกนอกอาคาร · หากมีอาการผิดปกติ เช่น ไอ หายใจลำบาก แน่นหน้าอก ควรพบแพทย์",
+}
 
 TZ_TH = timezone(timedelta(hours=7))
 UA = "chaiburi-weather/1.0 (+https://github.com/teeranop/chaiburi-weather)"
@@ -782,6 +803,102 @@ def fetch_rain_history() -> dict:
             "missing7": sum(1 for d in days[-7:] if d["rain"] is None), "days": days}
 
 
+# ================================================================ คุณภาพอากาศ (PM2.5)
+def pm25_level(v) -> dict | None:
+    if v is None:
+        return None
+    for top, lv, label in PM25_LEVELS:
+        if v <= top:
+            return {"level": lv, "label": label}
+    return None
+
+
+def fetch_air4thai() -> list:
+    """สถานีตรวจวัดคุณภาพอากาศ คพ. (Air4Thai) ที่ใกล้ชัยบุรีที่สุด — ในอำเภอไม่มีสถานี"""
+    data = http_json(AIR4THAI_URL, timeout=60)
+    out = []
+    for s in data.get("stations") or []:
+        lat, lon = num(s.get("lat")), num(s.get("long"))
+        if lat is None or lon is None:
+            continue
+        dist = haversine(LAT, LON, lat, lon)
+        if dist > AIR_RADIUS_KM:
+            continue
+        last = s.get("AQILast") or {}
+        val = lambda p: (lambda v: v if v is not None and v >= 0 else None)(num((last.get(p) or {}).get("value")))  # noqa: E731
+        aqi = num((last.get("AQI") or {}).get("aqi"))
+        pm25 = val("PM25")
+        t = None
+        if last.get("date") and last.get("time"):
+            try:
+                t = iso(datetime.strptime(f"{last['date']} {last['time']}", "%Y-%m-%d %H:%M").replace(tzinfo=TZ_TH))
+            except ValueError:
+                pass
+        out.append({
+            "id": s.get("stationID"), "name": text(s.get("nameTH")), "area": text(s.get("areaTH")),
+            "lat": lat, "lon": lon, "dist_km": round(dist, 1), "time": t,
+            "pm25": pm25, "pm10": val("PM10"), "o3": val("O3"),
+            "aqi": aqi if aqi is not None and aqi >= 0 else None,
+            "aqi_param": (last.get("AQI") or {}).get("param"),
+            "pm25_level": pm25_level(pm25),
+        })
+    out.sort(key=lambda r: r["dist_km"])
+    return out[:AIR_STATION_LIMIT]
+
+
+def fetch_air_model() -> dict:
+    """PM2.5/PM10 รายชั่วโมงที่พิกัดที่ว่าการอำเภอ (Open-Meteo / CAMS): ย้อนหลัง 24 ชม. + ล่วงหน้า 3 วัน"""
+    d = http_json(OPENMETEO_AQ, {"latitude": LAT, "longitude": LON, "hourly": "pm2_5,pm10",
+                                 "current": "pm2_5,pm10", "timezone": "Asia/Bangkok",
+                                 "past_days": 1, "forecast_days": 4}, timeout=60)
+    h = d.get("hourly") or {}
+    hours = [{"time": t, "pm25": num(p), "pm10": num(q)}
+             for t, p, q in zip(h.get("time") or [], h.get("pm2_5") or [], h.get("pm10") or [])]
+    now_s = now_th().strftime("%Y-%m-%dT%H:00")
+    past = [x["pm25"] for x in hours if x["time"] <= now_s and x["pm25"] is not None][-24:]
+    avg24 = round(sum(past) / len(past), 1) if past else None
+    days = {}
+    for x in hours:
+        if x["time"] > now_s and x["pm25"] is not None:
+            days.setdefault(x["time"][:10], []).append(x["pm25"])
+    daily = [{"date": k, "max": round(max(v), 1), "avg": round(sum(v) / len(v), 1),
+              "level": pm25_level(sum(v) / len(v))} for k, v in sorted(days.items())]
+    cur = d.get("current") or {}
+    return {"source": "Open-Meteo (CAMS)", "current": {"time": cur.get("time"), "pm25": num(cur.get("pm2_5")),
+                                                       "pm10": num(cur.get("pm10"))},
+            "avg24": avg24, "avg24_level": pm25_level(avg24), "daily": daily,
+            "hours": [x for x in hours if x["time"] >= (now_th() - timedelta(hours=24)).strftime("%Y-%m-%dT%H:00")]}
+
+
+def fetch_air(out_dir: str, prev_url: str | None) -> dict:
+    res = {"generated_at": iso(now_th()), "errors": {}}
+    prev = load_prev("air.json", out_dir, prev_url) or {}
+    for name, fn in (("stations", fetch_air4thai), ("model", fetch_air_model)):
+        try:
+            res[name] = fn()
+        except Exception as e:                          # noqa: BLE001
+            res["errors"][name] = str(e)
+            log(f"คุณภาพอากาศ {name} ล้มเหลว: {e}")
+            if prev.get(name):
+                res[name] = prev[name]
+                res.setdefault("stale", []).append(name)
+    st = next((s for s in res.get("stations") or [] if s.get("pm25") is not None), None)
+    res["nearest"] = st
+    return res
+
+
+def air_brief(air: dict | None) -> dict | None:
+    """สรุปสั้นสำหรับ summary.json / ข้อความแจ้งเตือน"""
+    if not air:
+        return None
+    st, m = air.get("nearest"), air.get("model") or {}
+    if not st and not m.get("avg24"):
+        return None
+    return {"station": st and {k: st[k] for k in ("name", "area", "dist_km", "pm25", "pm25_level", "time")},
+            "model_avg24": m.get("avg24"), "model_level": m.get("avg24_level"),
+            "forecast": [{k: d[k] for k in ("date", "avg", "max")} for d in (m.get("daily") or [])[:3]]}
+
+
 def nwp_rain_window(hourly: list, hours: int = 24) -> dict | None:
     """สรุปฝนจาก NWP รายชั่วโมง: รวม, ชั่วโมงที่แรงสุด, ช่วงเวลาที่คาดว่าฝนตก (≥0.5 มม./ชม.)"""
     hs = [h for h in (hourly or [])[:hours] if h.get("rain") is not None]
@@ -987,6 +1104,9 @@ def build_message(summary: dict, flood: dict, tmd: dict, header: str) -> str:
     fc = forecast_days(tmd)
     if fc:
         lines.append("📅 พยากรณ์ฝน (กรมอุตุฯ): " + " · ".join(f"{d} {r:.0f}มม." for d, r in fc))
+    a = air_text(summary.get("air"))
+    if a:
+        lines.append(f"😷 ฝุ่น PM2.5: {esc(a)}")
     page = os.environ.get("PAGE_URL")
     if page:
         lines.append(f'\n<a href="{esc(page)}">เปิดหน้ารายงาน</a>')
@@ -1006,6 +1126,68 @@ def next24_text(nw: dict | None) -> str | None:
         dt = datetime.fromisoformat(t) + (timedelta(hours=1) if end else timedelta())
         return ("พรุ่งนี้ " if dt.date().isoformat() != today else "") + dt.strftime("%H:%M")
     return f"{hhmm(nw['start'])}–{hhmm(nw['end'], True)} น. รวม ~{nw['total']:.0f} มม."
+
+
+def air_text(ab: dict | None) -> str | None:
+    """เช่น "13 มคก./ลบ.ม. (ดีมาก) สถานีสวนสาธารณะธารา จ.กระบี่ ห่าง 49 กม.\""""
+    if not ab:
+        return None
+    s = ab.get("station")
+    if s and s.get("pm25") is not None:
+        prov = s.get("area", "").split(",")[-1].strip()
+        return (f"{s['pm25']:.0f} มคก./ลบ.ม. ({(s.get('pm25_level') or {}).get('label', '-')}) "
+                f"สถานี{s['name']}{' จ.' + prov if prov else ''} ห่าง {s['dist_km']:.0f} กม.")
+    if ab.get("model_avg24") is not None:
+        return f"~{ab['model_avg24']:.0f} มคก./ลบ.ม. ({(ab.get('model_level') or {}).get('label', '-')}) จากแบบจำลอง"
+    return None
+
+
+def air_value(ab: dict | None):
+    """ค่าที่ใช้ตัดสินแจ้งเตือนฝุ่น: ค่าวัดจริงจากสถานี คพ. ที่ใกล้ที่สุด ถ้าไม่มีใช้ค่าเฉลี่ย 24 ชม. จากแบบจำลอง"""
+    s = (ab or {}).get("station")
+    if s and s.get("pm25") is not None:
+        return s["pm25"]
+    return (ab or {}).get("model_avg24")
+
+
+def air_alert_state(v, prev_state: int) -> int:
+    """สถานะแจ้งเตือนฝุ่น 0 = ปกติ, 4 = เกิน 37.5, 5 = เกิน 75 (มี hysteresis ตอนลดลง)"""
+    if v is None:
+        return prev_state                               # ไม่มีข้อมูลรอบนี้ → คงสถานะเดิม ไม่แจ้งอะไร
+    lv = pm25_level(v)["level"]
+    if lv >= 4:
+        return lv
+    if prev_state >= 4 and v > PM25_CLEAR:
+        return 4                                        # ยังอยู่ในช่วงกันแกว่ง 30–37.5
+    return 0
+
+
+def build_air_alert(ab: dict, state: int, prev_state: int) -> str:
+    v = air_value(ab)
+    lv = pm25_level(v) or {}
+    if state > prev_state:
+        head = "🔴 ฝุ่น PM2.5 มีผลกระทบต่อสุขภาพ" if state >= 5 else "🟠 ฝุ่น PM2.5 เกินมาตรฐาน"
+    else:
+        head = "🟢 ฝุ่น PM2.5 ลดลงแล้ว"
+    lines = [f"<b>{head}</b>", f"อ.{AMPHOE_TH} จ.{PROVINCE_TH}",
+             f"😷 {esc(air_text(ab) or f'{v:.0f} มคก./ลบ.ม.')}"]
+    s = ab.get("station")
+    if s and s.get("pm25") is not None and ab.get("model_avg24") is not None:
+        lines.append(f"📍 แบบจำลองที่พิกัดอำเภอ: เฉลี่ย 24 ชม. ~{ab['model_avg24']:.0f} มคก./ลบ.ม.")
+    fc = [d for d in ab.get("forecast") or [] if d.get("avg") is not None]
+    if fc:
+        lines.append("📅 คาดการณ์เฉลี่ยรายวัน: " + " · ".join(
+            f"{int(d['date'][8:])}/{int(d['date'][5:7])} {d['avg']:.0f}" for d in fc))
+    if state >= 4:
+        lines.append(f"💡 {AIR_ADVICE[state]}")
+    else:
+        lines.append(f"ระดับ: {lv.get('label', '-')} — กลับมาต่ำกว่า {PM25_CLEAR:.0f} มคก./ลบ.ม.")
+    lines.append("<i>อ.ชัยบุรีไม่มีสถานีตรวจวัด ค่าเป็นของสถานีใกล้เคียง ค่าจริงในพื้นที่อาจต่างออกไป</i>")
+    page = os.environ.get("PAGE_URL")
+    if page:
+        lines.append(f'\n<a href="{esc(page)}#air">เปิดหน้ารายงานฝุ่น</a>')
+    lines.append(f"<i>{now_th().strftime('%d/%m/%Y %H:%M')} น.</i>")
+    return "\n".join(lines)
 
 
 def forecast_days(tmd: dict) -> list:
@@ -1078,6 +1260,14 @@ def build_flex(summary: dict, tmd: dict, header: str) -> dict:
         rows.append(flex_row("คาดการณ์ฝน 24 ชม.", nw))
     rows += [flex_row(f"พยากรณ์ฝน {d}", f"{r:.0f} มม.") for d, r in forecast_days(tmd)]
     groups.append(rows)
+
+    # ฝุ่น PM2.5 (สถานี คพ. ที่ใกล้ที่สุด)
+    s = (summary.get("air") or {}).get("station")
+    if s and s.get("pm25") is not None:
+        lv = s.get("pm25_level") or {}
+        groups.append([flex_row("ฝุ่น PM2.5", f"{s['pm25']:.0f} มคก./ลบ.ม.",
+                                f"{lv.get('label', '')} · สถานี{s['name']} ห่าง {s['dist_km']:.0f} กม.",
+                                (lv.get("level") or 0) >= 4)])
 
     table = []
     for rows in (g for g in groups if g):
@@ -1163,8 +1353,18 @@ def main():
         log(f"ThaiWater อ่างเก็บน้ำ ล้มเหลว: {e}")
         kp_dams = None
     nwin = nwp_rain_window(tmd.get("hourly"))
+    air = fetch_air(args.out, args.prev_url)
+    ab = air_brief(air)
+    if ab:
+        s = ab["station"]
+        log("PM2.5: " + (f"{s['name']} {s['pm25']} มคก./ลบ.ม." if s else "ไม่มีค่าสถานี")
+            + (f", แบบจำลองเฉลี่ย 24 ชม. {ab['model_avg24']}" if ab.get("model_avg24") is not None else ""))
 
     level, reasons = assess(flood, tmd, tw, wl, rh, nwin, kp_dams)
+    prev_air_state = int(prev_summary.get("air_alert") or 0)
+    air_state = air_alert_state(air_value(ab), prev_air_state)
+    if air_state != prev_air_state:
+        log(f"สถานะแจ้งเตือนฝุ่น: {prev_air_state} → {air_state}")
     summary = {
         "generated_at": iso(now_th()),
         "area": {"amphoe": AMPHOE_TH, "province": PROVINCE_TH, "lat": LAT, "lon": LON, "amphoe_code": AMPHOE_CODE},
@@ -1175,7 +1375,10 @@ def main():
         "rain_history": {k: v for k, v in rh.items() if k != "days"} if rh else None,
         "nwp_next24": nwin,
         "kp_dams": kp_dams,
+        "air": ab,
+        "air_alert": air_state,
         "sources": {
+            "air": bool(air.get("stations") or air.get("model")),
             "gistda": "error" not in flood or bool(flood.get("periods")),
             "gistda_stale": bool(flood.get("stale")),
             "tmd_obs": bool(tmd.get("obs3h")),
@@ -1191,6 +1394,7 @@ def main():
     if freq:
         write_json(os.path.join(args.out, "flood_freq.json"), freq)
     write_json(os.path.join(args.out, "tmd.json"), tmd)
+    write_json(os.path.join(args.out, "air.json"), air)
     write_json(os.path.join(args.out, "summary.json"), summary)
     log(f"ระดับ: {summary['label']} ({level}) — {len(reasons)} เหตุผล")
 
@@ -1206,6 +1410,10 @@ def main():
         head = "⚠️ ระดับสถานการณ์สูงขึ้น" if level > prev_level else "ℹ️ ระดับสถานการณ์ลดลง"
     if head:
         notify(build_message(summary, flood, tmd, head), build_flex(summary, tmd, head))
+
+    # ---- แจ้งเตือนฝุ่น PM2.5: เกิน 37.5 / ขึ้นเป็น >75 / ลดลงต่ำกว่า 30 (5 → 4 ไม่แจ้ง)
+    if ab and (air_state > prev_air_state or (air_state == 0 and prev_air_state >= 4)):
+        notify(build_air_alert(ab, air_state, prev_air_state))
 
 
 if __name__ == "__main__":

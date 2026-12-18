@@ -39,7 +39,7 @@
   .tabs a:hover{background:rgba(255,255,255,.12)}
   .tabs a.active{border-bottom-color:#fff;color:#fff}
   .wrap{max-width:1100px;margin:0 auto;padding:18px 16px 28px}
-  #content,#stations,#dams,#sec-rain,#tmd,#flood{scroll-margin-top:130px}
+  #content,#stations,#dams,#sec-rain,#tmd,#flood,#air{scroll-margin-top:130px}
   .updated{font-size:.82rem;color:#eaf2fb;text-align:right;margin-top:3px}
   .btn{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.55);padding:8px 16px;border-radius:9px;font-weight:700;cursor:pointer;font-size:.95rem}
   .btn:hover{background:rgba(255,255,255,.3)}
@@ -126,7 +126,8 @@
     .topbar-inner{padding:8px 12px 6px;flex-wrap:nowrap}.brand{font-size:1rem;gap:8px}.brand .bicon{font-size:1.4rem}
     .brand small,.updated{display:none}.btn{padding:6px 10px;font-size:.85rem;white-space:nowrap}
     .tabs a{padding:7px 11px;font-size:.88rem}
-    #content,#stations,#dams,#sec-rain,#tmd,#flood{scroll-margin-top:100px}}
+    #content,#stations,#dams,#sec-rain,#tmd,#flood,#air{scroll-margin-top:100px}
+    .aqmain{flex-direction:column;align-items:stretch}}
   /* สรุปสถานการณ์ */
   .summary{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;border-left:8px solid var(--lv,#15803d);margin-bottom:16px}
   .summary .lvbadge{background:var(--lv,#15803d);color:#fff;border-radius:12px;padding:10px 18px;font-size:1.35rem;font-weight:800;white-space:nowrap}
@@ -151,6 +152,22 @@
   #floodmap{height:380px;border-radius:14px;overflow:hidden;margin-top:14px;border:1px solid var(--line);z-index:0}
   .infobox{background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.3);color:#92400e;border-radius:12px;padding:12px 14px;font-weight:600;margin-top:6px;line-height:1.6}
   .okbox{background:rgba(21,128,61,.08);border:1px solid rgba(21,128,61,.25);color:var(--good);border-radius:12px;padding:12px 14px;font-weight:600;margin-top:6px}
+  /* ฝุ่น PM2.5 */
+  .aqmain{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .aqbig{border-radius:16px;padding:14px 22px;text-align:center;min-width:170px}
+  .aqbig .v{font-size:2.9rem;font-weight:800;line-height:1.05}
+  .aqbig .u{font-size:.85rem;font-weight:600;opacity:.85}
+  .aqbig .l{font-size:1.05rem;font-weight:800;margin-top:4px}
+  .aqinfo{flex:1;min-width:220px}
+  .aqadvice{font-weight:600;margin-top:6px;line-height:1.6}
+  .aqdays{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:10px}
+  .aqday{border-radius:12px;padding:10px;text-align:center;background:var(--card2);border-top:5px solid var(--c)}
+  .aqday b{display:block;font-size:1.35rem}
+  .aqbars{display:flex;align-items:flex-end;gap:1px;height:120px;margin:8px 0 22px;border-bottom:1px solid var(--line);position:relative}
+  .aqbars .b{flex:1;min-width:0;border-radius:2px 2px 0 0;position:relative}
+  .aqbars .b.now{outline:2px solid var(--text);outline-offset:0}
+  .aqbars .bl{position:absolute;top:100%;left:0;margin-top:3px;font-size:.72rem;color:var(--muted);white-space:nowrap}
+  .aqdot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:4px}
   /* กรมอุตุฯ */
   .subh{font-weight:800;color:var(--brand1);margin:18px 0 4px;font-size:1.02rem}
   .note{font-size:.92rem;color:var(--muted);line-height:1.65;margin-top:10px}
@@ -176,6 +193,7 @@
   <nav class="tabs" id="tabs">
     <a href="#content">สภาพอากาศ &amp; พยากรณ์</a>
     <a href="#sec-rain">ฝนสะสม</a>
+    <a href="#air">ฝุ่น PM2.5</a>
     <a href="#stations">จุดวัดน้ำฝน</a>
     <a href="#tmd">กรมอุตุฯ</a>
     <a href="#flood">น้ำท่วม (ดาวเทียม)</a>
@@ -190,6 +208,10 @@
 
   <div id="content">
     <div class="loading">กำลังโหลดข้อมูล…</div>
+  </div>
+
+  <div class="card" id="air" style="margin-top:16px">
+    <div class="loading">กำลังโหลดข้อมูลฝุ่น PM2.5…</div>
   </div>
 
   <div class="card" id="stations" style="margin-top:16px">
@@ -209,7 +231,7 @@
   </div>
 
   <footer>
-    ข้อมูลจาก กรมอุตุนิยมวิทยา · ThaiWater (สสน.) · GISTDA Disaster Platform ·
+    ข้อมูลจาก กรมอุตุนิยมวิทยา · ThaiWater (สสน.) · GISTDA Disaster Platform · Air4Thai (คพ.) · Open-Meteo/CAMS ·
     เขตเวลา Asia/Bangkok · หน้าเว็บรีเฟรชทุก 15 นาที (ข้อมูลกรมอุตุฯ/GISTDA ปรับปรุงทุกชั่วโมง)
   </footer>
 </div>
@@ -386,6 +408,7 @@ const LINKS_HTML = `
       <a href="https://www.tmd.go.th/region/south" target="_blank">กรมอุตุนิยมวิทยา ภาคใต้</a>
       <a href="https://hydro-8.rid.go.th/" target="_blank">ศูนย์อุทกวิทยาชลประทานภาคใต้</a>
       <a href="https://disaster.gistda.or.th/" target="_blank">GISTDA Disaster Platform</a>
+      <a href="https://air4thai.pcd.go.th/" target="_blank">Air4Thai คุณภาพอากาศ (คพ.)</a>
       <div class="note">
         สภาพอากาศปัจจุบันและพยากรณ์มาจากกรมอุตุนิยมวิทยา (ปรับปรุงทุกชั่วโมงผ่าน GitHub Actions)
         ส่วนฝนสะสมและ "จุดวัดน้ำฝนจริง" เป็นค่าจากมาตรวัดฝน (rain gauge) จริงผ่าน ThaiWater
@@ -662,12 +685,25 @@ async function loadSummary(){
           ${chip(src.tmd_obs,"กรมอุตุฯ ตรวจวัด")}
           ${chip(src.tmd_forecast,"พยากรณ์กรมอุตุฯ")}
           ${chip(src.gistda && !src.gistda_stale,"GISTDA น้ำท่วม")}
+          ${chip(src.air,"ฝุ่น PM2.5")}
         </div>
+        ${airLine(s.air)}
         <div class="note" style="margin-top:6px">ประมวลผลเมื่อ ${thDT(s.generated_at)} · ระดับคำนวณอัตโนมัติจากเกณฑ์ฝนกรมอุตุฯ (หนัก ≥35.1 / หนักมาก ≥90.1 มม.) ฝนสะสม 7 วัน พยากรณ์ฝน และพื้นที่น้ำท่วมจากดาวเทียม (ระดับน้ำคลองอิปันแสดงให้ดูเท่านั้น ไม่นำมาคำนวณ เพราะเป็นท้ายน้ำของชัยบุรี) — ใช้ประกอบการตัดสินใจ ไม่ใช่ประกาศทางราชการ</div>
       </div>`;
   }catch(e){
     box.innerHTML = '<div class="note err">'+esc(e.message)+'</div>';
   }
+}
+
+// บรรทัดฝุ่นในการ์ดสรุป (แยกจากระดับน้ำท่วม)
+function airLine(ab){
+  const st = ab && ab.station;
+  const v = st && st.pm25 != null ? st.pm25 : ab && ab.model_avg24;
+  const l = pmLv(v);
+  if(!l) return '';
+  return '<div style="margin-top:8px"><a href="#air" style="text-decoration:none;color:inherit">😷 ฝุ่น PM2.5: '
+    + '<span class="chip" style="background:'+l.bg+';color:'+l.fg+'">'+nf(v,0)+' มคก./ลบ.ม. · '+l.label+'</span>'
+    + ' <span class="note">'+(st && st.pm25 != null ? 'สถานี'+esc(st.name)+' ห่าง '+nf(st.dist_km,0)+' กม.' : 'แบบจำลอง')+'</span></a></div>';
 }
 
 // ---------- กรมอุตุนิยมวิทยา
@@ -701,6 +737,98 @@ async function loadTmd(){
   }catch(e){
     box.innerHTML = '<h2>🏛️ กรมอุตุนิยมวิทยา</h2><div class="note err">'+esc(e.message)+'</div>';
   }
+}
+
+// ---------- ฝุ่น PM2.5: สถานี คพ. (Air4Thai) + แบบจำลอง CAMS ที่พิกัดอำเภอ
+// เกณฑ์ PM2.5 (มคก./ลบ.ม.) ตามดัชนีคุณภาพอากาศของกรมควบคุมมลพิษ (ปรับปรุง มิ.ย. 2566)
+const PM_LV = [
+  {max:15,   label:"ดีมาก",                  bg:"#3bccff", fg:"#06344a", advice:"คุณภาพอากาศดีมาก เหมาะสำหรับกิจกรรมกลางแจ้งและการท่องเที่ยว"},
+  {max:25,   label:"ดี",                     bg:"#92d050", fg:"#1f3d0c", advice:"คุณภาพอากาศดี ทำกิจกรรมกลางแจ้งได้ตามปกติ"},
+  {max:37.5, label:"ปานกลาง",                bg:"#ffef3a", fg:"#4d4300", advice:"ทำกิจกรรมกลางแจ้งได้ตามปกติ ผู้ที่ต้องดูแลสุขภาพเป็นพิเศษ หากมีอาการ เช่น ไอ หายใจลำบาก ระคายเคืองตา ควรลดเวลาทำกิจกรรมกลางแจ้ง"},
+  {max:75,   label:"เริ่มมีผลกระทบต่อสุขภาพ", bg:"#ffa200", fg:"#4a2c00", advice:"ควรเฝ้าระวังสุขภาพ ลดระยะเวลาทำกิจกรรมกลางแจ้ง หรือใช้อุปกรณ์ป้องกันตนเอง เช่น หน้ากาก N95 · เด็ก ผู้สูงอายุ ผู้มีโรคทางเดินหายใจ ควรหลีกเลี่ยงกิจกรรมกลางแจ้ง"},
+  {max:1e9,  label:"มีผลกระทบต่อสุขภาพ",     bg:"#f04646", fg:"#ffffff", advice:"ทุกคนควรหลีกเลี่ยงกิจกรรมกลางแจ้ง หลีกเลี่ยงพื้นที่ที่มีมลพิษสูง และใช้อุปกรณ์ป้องกันตนเองหากจำเป็นต้องออกนอกอาคาร · หากมีอาการผิดปกติควรปรึกษาแพทย์"},
+];
+const pmLv = v => v == null ? null : PM_LV.find(l => v <= l.max);
+const pmColor = v => (pmLv(v) || {bg:"#cbd5e1"}).bg;
+
+async function loadAir(){
+  const box = document.getElementById("air");
+  try{
+    renderAir(await loadLocal("air.json"));
+  }catch(e){
+    box.innerHTML = '<h2>😷 ฝุ่น PM2.5</h2><div class="note err">'+esc(e.message)+'</div>';
+  }
+}
+
+function renderAir(a){
+  const st = a.nearest, m = a.model || {}, errs = a.errors || {};
+  const mainV = st ? st.pm25 : m.avg24;
+  const lv = pmLv(mainV);
+  const big = lv
+    ? '<div class="aqbig" style="background:'+lv.bg+';color:'+lv.fg+'"><div class="v">'+nf(mainV,0)+'</div>'
+      + '<div class="u">มคก./ลบ.ม.</div><div class="l">'+lv.label+'</div></div>'
+    : '<div class="aqbig" style="background:var(--card2)"><div class="v">-</div><div class="u">ไม่มีข้อมูล</div></div>';
+  const where = st
+    ? 'ค่าล่าสุดจากสถานีตรวจวัด คพ. ที่ใกล้ที่สุด <b>'+esc(st.name)+'</b> '+esc(st.area)+' (ห่าง '+nf(st.dist_km,0)+' กม.) เวลา '+thDT(st.time)
+    : 'ไม่มีค่าจากสถานีตรวจวัด — แสดงค่าเฉลี่ย 24 ชม. จากแบบจำลอง';
+  const model = m.avg24 != null
+    ? '<div class="note" style="margin-top:4px">แบบจำลองที่พิกัดอ.ชัยบุรี: ตอนนี้ ~'+nf(m.current && m.current.pm25,0)+' · เฉลี่ย 24 ชม. ~'+nf(m.avg24,0)+' มคก./ลบ.ม.</div>' : '';
+
+  // พยากรณ์รายวัน (ค่าเฉลี่ยทั้งวัน) — แสดง 3 วันถัดไป
+  const today = ymd(new Date());
+  const days = (m.daily || []).slice(0, 3).map(d => {
+    const dt = new Date(d.date+"T00:00:00");
+    const name = d.date === today ? "วันนี้ (ที่เหลือ)" : dayNames[dt.getDay()]+" "+dt.getDate()+"/"+(dt.getMonth()+1);
+    return '<div class="aqday" style="--c:'+pmColor(d.avg)+'"><div class="dname">'+name+'</div><b>'+nf(d.avg,0)+'</b>'
+      + '<div class="g-meta">สูงสุด '+nf(d.max,0)+' · '+((pmLv(d.avg)||{}).label||'-')+'</div></div>';
+  }).join("");
+
+  // กราฟแท่งรายชั่วโมง: ย้อนหลัง 24 ชม. + ล่วงหน้า
+  const hrs = (m.hours || []).filter(h => h.pm25 != null).slice(0, 96);
+  const nowKey = new Date().toLocaleString("sv-SE",{timeZone:TZ}).slice(0,13).replace(" ","T");
+  const maxV = Math.max(40, ...hrs.map(h => h.pm25));
+  const bars = hrs.map(h => {
+    const t = h.time, hh = +t.slice(11,13);
+    const lbl = hh === 0 ? '<div class="bl">'+(+t.slice(8,10))+'/'+(+t.slice(5,7))+'</div>' : '';
+    return '<div class="b'+(t.slice(0,13) === nowKey ? ' now' : '')+'" title="'+(+t.slice(8,10))+'/'+(+t.slice(5,7))+' '+t.slice(11,16)+' น. · '+nf(h.pm25,1)+' มคก./ลบ.ม."'
+      + ' style="height:'+(h.pm25/maxV*100)+'%;background:'+pmColor(h.pm25)+(t.slice(0,13) < nowKey ? ';opacity:.55' : '')+'">'+lbl+'</div>';
+  }).join("");
+
+  let rows = "";
+  for(const s of (a.stations || [])){
+    const l = pmLv(s.pm25);
+    rows += '<tr><td>'+esc(s.name)+'</td><td>'+esc(s.area)+'</td><td>'+nf(s.dist_km,0)+'</td>'
+      + '<td><span class="aqdot" style="background:'+pmColor(s.pm25)+'"></span><b>'+nf(s.pm25,1)+'</b></td>'
+      + '<td>'+nf(s.pm10,0)+'</td><td>'+nf(s.aqi,0)+'</td><td class="r0">'+(l ? l.label : '-')+'</td><td class="r0">'+thDT(s.time)+'</td></tr>';
+  }
+
+  const legend = PM_LV.map((l,i) => '<span><i style="background:'+l.bg+'"></i>'
+    + (i === 0 ? '0–15' : i === 4 ? '&gt;75' : PM_LV[i-1].max+'–'+l.max)+' '+l.label+'</span>').join("");
+  const errTxt = Object.entries(errs).map(([k,v]) => k+': '+v).join(" · ");
+
+  document.getElementById("air").innerHTML = `
+    <h2>😷 ฝุ่น PM2.5 / คุณภาพอากาศ
+      ${(a.stale||[]).length?'<span class="badge" style="background:#fde68a;color:#92400e">ข้อมูลรอบก่อน</span>':''}
+    </h2>
+    <div class="aqmain">
+      ${big}
+      <div class="aqinfo">
+        <div class="note" style="margin-top:0">${where}</div>
+        ${model}
+        ${lv ? '<div class="aqadvice">💡 '+lv.advice+'</div>' : ''}
+      </div>
+    </div>
+    ${days ? '<div class="subh">📅 พยากรณ์ PM2.5 เฉลี่ยรายวัน (แบบจำลอง)</div><div class="aqdays">'+days+'</div>' : ''}
+    ${bars ? '<div class="subh">⏱ PM2.5 รายชั่วโมงที่อ.ชัยบุรี — ย้อนหลัง 24 ชม. (จาง) และล่วงหน้า (แบบจำลอง)</div><div class="aqbars">'+bars+'</div>' : ''}
+    <div class="maplegend">${legend}</div>
+    ${rows ? '<details><summary>สถานีตรวจวัดคุณภาพอากาศใกล้เคียง (คพ.)</summary><div class="stwrap"><table class="sttable num2"><thead><tr><th>สถานี</th><th>พื้นที่</th><th>ห่าง (กม.)</th><th>PM2.5</th><th>PM10</th><th>AQI</th><th>ระดับ</th><th>เวลา</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>' : ''}
+    <div class="note">
+      อ.ชัยบุรียังไม่มีสถานีตรวจวัดคุณภาพอากาศ ค่าจากสถานีจึงเป็นของพื้นที่ใกล้เคียง (กระบี่/สุราษฎร์ธานี) — ค่าที่อำเภอจริงอาจต่างออกไป
+      โดยเฉพาะช่วงมีการเผาในพื้นที่ · ค่าแบบจำลอง (CAMS) เป็นค่าประมาณจากดาวเทียมและแบบจำลองบรรยากาศ ไม่ใช่ค่าวัดจริง
+      · หน่วย มคก./ลบ.ม. (µg/m³) · เกณฑ์สีตามดัชนีคุณภาพอากาศของกรมควบคุมมลพิษ
+      <br>ที่มา: Air4Thai กรมควบคุมมลพิษ · Open-Meteo Air Quality (Copernicus CAMS) · ปรับปรุง ${thDT(a.generated_at)}
+      ${errTxt ? '<br><span class="err">'+esc(errTxt)+'</span>' : ''}
+    </div>`;
 }
 
 // ---------- น้ำท่วมจากดาวเทียม GISTDA
@@ -832,7 +960,7 @@ function drawFloodMap(){
   setTimeout(()=>{ map.invalidateSize(); try{ fit(); }catch(e){} }, 200);
 }
 
-function loadAll(){ load(); loadStations(); loadDams(); loadSummary(); loadTmd(); loadFlood(); }
+function loadAll(){ load(); loadAir(); loadStations(); loadDams(); loadSummary(); loadTmd(); loadFlood(); }
 document.getElementById("refresh").addEventListener("click", loadAll);
 loadAll();
 setInterval(loadAll, 15*60*1000); // auto refresh 15 นาที
